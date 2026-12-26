@@ -68,6 +68,30 @@ final class FramebufferView: UIView {
     /// 时回退到原有的绝对移动逻辑。
     var onRelativeMove: ((Double, Double) -> Void)?
 
+    // MARK: 外接键鼠 / 硬件直通显示（由 SwiftUI 包装层写入）
+
+    /// 外接鼠标 / 触控板直通开关：开启且检测到鼠标时，系统指针在画面内隐藏，
+    /// 鼠标移动/左右中键/滚轮直接发给远端（经 GameController 读取）。
+    var hardwarePointerEnabled: Bool = true {
+        didSet {
+            guard hardwarePointerEnabled != oldValue else { return }
+            refreshHardwarePointerState()
+        }
+    }
+    /// 外接鼠标移动速度倍率（0.3–3.0）。
+    var pointerSensitivity: Double = 1.0
+    /// 硬件直通显示开关：开启时 QDSK 编码帧交给 AVSampleBufferDisplayLayer
+    /// 直接解码显示（零拷贝、不在主线程做解码），关闭时走原来的 CGImage 路径。
+    var hardwareVideoDisplay: Bool = true {
+        didSet {
+            guard hardwareVideoDisplay != oldValue else { return }
+            applyVideoDisplayMode()
+            updateImageRect()
+        }
+    }
+    /// 外接键盘连接状态变化（给菜单里的键盘按钮显示提示用）。
+    var onHardwareKeyboardChanged: ((Bool) -> Void)?
+
     /// Where the remote image is drawn, in view coordinates. Recomputed on every
     /// layout pass and every frame so touches map through exactly what the user
     /// sees, including letterbox bars.
@@ -103,6 +127,20 @@ final class FramebufferView: UIView {
 
     private let imageLayer = CALayer()
     private let placeholderLayer = CATextLayer()
+    /// 硬件直通显示层：编码帧直接 enqueue 给它，解码与合成都在它自己的队列上。
+    private let videoLayer = QDSKVideoLayerView()
+    private let videoStateLock = NSLock()
+    private var _hasVideo = false
+    private var hasVideo: Bool {
+        videoStateLock.lock()
+        defer { videoStateLock.unlock() }
+        return _hasVideo
+    }
+    /// GameController 鼠标/触控板桥（外接设备由 iPadOS 配对，本类只读事件）。
+    private let pointerBridge = PointerInputController()
+    private var hardwarePointerActive = false
+    private var hardwareButtonsDown: Set<PointerInputController.Button> = []
+    private var pointerInteraction: UIPointerInteraction?
 
     /// Relay for the software keyboard: an invisible one-point text field that
     /// can become first responder and raise the system keyboard.
@@ -367,6 +405,11 @@ final class FramebufferView: UIView {
         placeholderLayer.isWrapped = true
         layer.addSublayer(placeholderLayer)
 
+        // 硬件直通显示层（AVSampleBufferDisplayLayer）：默认隐藏，收到编码帧后
+        // 替代 imageLayer 显示画面。插在光标层与悬浮控件之下。
+        videoLayer.isHidden = true
+        addSubview(videoLayer)
+
         // Trackpad-mode cursor. The arrow's tip sits at a known offset inside the
         // layer, so positioning the layer positions the point clicks land on.
         let tip = CGPoint(x: 2, y: 2)
@@ -413,8 +456,10 @@ final class FramebufferView: UIView {
         keyboardProxy.onDeleteBackward = { [weak self] in
             self?.send(keysym: InputMapper.Keysym.backSpace)
         }
+        keyboardProxy.host = self
         addSubview(keyboardProxy)
         observeKeyboardFrame()
+        setupPointerBridge()
 
         // The two button pads sit on top of everything, including the picture.
         _ = leftPad
@@ -441,6 +486,7 @@ final class FramebufferView: UIView {
         if let observer = backgroundObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        pointerBridge.stop()
     }
 
     // MARK: Software-keyboard geometry
@@ -525,8 +571,9 @@ final class FramebufferView: UIView {
               available.width > 0, available.height > 0 else {
             imageRect = .zero
             imageLayer.frame = .zero
+            videoLayer.frame = .zero
             placeholderLayer.frame = bounds
-            placeholderLayer.isHidden = framebufferImage != nil
+            applyVideoDisplayMode()
             return
         }
 
@@ -563,8 +610,9 @@ final class FramebufferView: UIView {
 
         imageRect = CGRect(x: originX, y: originY, width: drawWidth, height: drawHeight)
         imageLayer.frame = imageRect
+        videoLayer.frame = imageRect
         placeholderLayer.frame = available
-        placeholderLayer.isHidden = framebufferImage != nil
+        applyVideoDisplayMode()
 
         // Touch coordinates are stream pixels, and the stream is what the bitmap
         // holds, so the mapper follows the bitmap rather than the announced size.
@@ -618,7 +666,7 @@ final class FramebufferView: UIView {
     }
 
     private func updateCursorLayer() {
-        guard cursorDriven, !hostDrawsCursor,
+        guard cursorDriven || hardwarePointerActive, !hostDrawsCursor,
               let point = cursorPoint,
               let location = viewPoint(forFramebuffer: point) else {
             cursorLayer.isHidden = true
@@ -1228,16 +1276,10 @@ final class FramebufferView: UIView {
     private func makeKeyboardFloat() -> KeyboardFloatButton {
         let button = KeyboardFloatButton()
         button.onTap = { [weak self] in
-            guard let self = self else { return }
-            // 不在视图里直接 toggle：先通知 SwiftUI 更新 isKeyboardVisible，
-            // 再由 updateUIView 幂等地调用 setSoftwareKeyboardVisible，
-            // 否则菜单里的「键盘/收起键盘」文案会和实际状态脱节。
-            let target = !self.isSoftwareKeyboardVisible
-            if let notify = self.onKeyboardVisibilityChanged {
-                notify(target)
-            } else {
-                self.setSoftwareKeyboardVisible(target)
-            }
+            // 自己在视图里 toggle 并聚焦隐藏输入框：不再依赖 SwiftUI 的
+            // updateUIView 往返（sheet 弹出/收起时 body 不刷新会让按键失灵），
+            // 也不依赖 view 自己的 becomeFirstResponder。
+            _ = self?.toggleSoftwareKeyboard()
         }
         button.onDragEnded = { button in
             UserDefaults.standard.set("\(Int(button.center.x)),\(Int(button.center.y))",
@@ -1343,16 +1385,232 @@ final class FramebufferView: UIView {
 
     // MARK: Hardware keyboard
 
+    // MARK: 外接鼠标 / 触控板直通（GameController）
+
+    private func setupPointerBridge() {
+        pointerBridge.onMove = { [weak self] dx, dy in
+            DispatchQueue.main.async { self?.hardwareMouseMoved(dx: dx, dy: dy) }
+        }
+        pointerBridge.onButton = { [weak self] button, down in
+            DispatchQueue.main.async { self?.hardwareMouseButton(button, down: down) }
+        }
+        pointerBridge.onScroll = { [weak self] dx, dy in
+            DispatchQueue.main.async { self?.hardwareMouseScroll(dx: dx, dy: dy) }
+        }
+        pointerBridge.onPointerAttachedChanged = { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshHardwarePointerState() }
+        }
+        pointerBridge.onKeyboardChanged = { [weak self] attached in
+            DispatchQueue.main.async { self?.onHardwareKeyboardChanged?(attached) }
+        }
+        pointerBridge.start()
+        refreshHardwarePointerState()
+    }
+
+    private func refreshHardwarePointerState() {
+        let active = hardwarePointerEnabled && pointerBridge.hasMouse
+        guard active != hardwarePointerActive else { return }
+        hardwarePointerActive = active
+        if !active { releaseHardwareButtons() }
+        updatePointerInteraction()
+        updateCursorLayer()
+    }
+
+    /// 隐藏系统指针（iPadOS 15+）：画面里只显示我们自己绘制/被控端合入的光标。
+    private func updatePointerInteraction() {
+        let want = hardwarePointerActive
+        if want, pointerInteraction == nil {
+            let interaction = UIPointerInteraction(delegate: self)
+            addInteraction(interaction)
+            pointerInteraction = interaction
+        } else if !want, let interaction = pointerInteraction {
+            removeInteraction(interaction)
+            pointerInteraction = nil
+        }
+    }
+
+    private func releaseHardwareButtons() {
+        let buttons = hardwareButtonsDown
+        hardwareButtonsDown.removeAll()
+        for button in buttons {
+            hardwareMouseButton(button, down: false)
+        }
+    }
+
+    /// 鼠标移动：按视图点 → 画面像素换算成整数步进（余数留到下一次），
+    /// 更新本地光标，并经相对通道发给被控端（VNC 没有相对通道时发绝对移动）。
+    private func hardwareMouseMoved(dx: Double, dy: Double) {
+        guard hardwarePointerEnabled else { return }
+        ensureCursorPoint()
+        guard imageRect.width > 0, imageRect.height > 0,
+              mapper.framebufferWidth > 0, mapper.framebufferHeight > 0,
+              let current = cursorPoint else { return }
+        let sensitivity = CGFloat(min(max(pointerSensitivity, 0.3), 3.0))
+        let exactX = CGFloat(dx) * sensitivity * CGFloat(mapper.framebufferWidth) / imageRect.width + cursorRemainder.x
+        let exactY = CGFloat(dy) * sensitivity * CGFloat(mapper.framebufferHeight) / imageRect.height + cursorRemainder.y
+        let stepX = Int(exactX.rounded(.towardZero))
+        let stepY = Int(exactY.rounded(.towardZero))
+        cursorRemainder = CGPoint(x: exactX - CGFloat(stepX), y: exactY - CGFloat(stepY))
+        guard stepX != 0 || stepY != 0 else { return }
+        let point = (x: min(max(current.x + stepX, 0), mapper.framebufferWidth - 1),
+                     y: min(max(current.y + stepY, 0), mapper.framebufferHeight - 1))
+        cursorPoint = point
+        updateCursorLayer()
+        if let onRelativeMove = onRelativeMove {
+            onRelativeMove(Double(stepX), Double(stepY))
+        } else {
+            sendPointer(button: pointerState.mask, at: point)
+        }
+    }
+
+    private func hardwareMouseButton(_ button: PointerInputController.Button, down: Bool) {
+        ensureCursorPoint()
+        guard let point = cursorPoint else { return }
+        let raw: UInt8
+        switch button {
+        case .left: raw = InputMapper.Button.left.rawValue
+        case .right: raw = InputMapper.Button.right.rawValue
+        case .middle: raw = InputMapper.Button.middle.rawValue
+        }
+        if down {
+            hardwareButtonsDown.insert(button)
+            pointerState.press(raw, x: point.x, y: point.y)
+        } else {
+            hardwareButtonsDown.remove(button)
+            pointerState.release(raw, x: point.x, y: point.y)
+        }
+        sendPointer(button: pointerState.mask, at: point)
+    }
+
+    private func hardwareMouseScroll(dx: Double, dy: Double) {
+        guard hardwarePointerEnabled else { return }
+        ensureCursorPoint()
+        guard let point = cursorPoint else { return }
+        let vertical = invertWheelScroll ? -dy : dy
+        guard abs(vertical) >= 0.01 else { return }
+        // GameController 的滚动量通常每个滚轮刻度约 ±1。
+        let clicks = max(1, min(5, Int(abs(vertical).rounded())))
+        let button = vertical > 0 ? InputMapper.Button.wheelDown : InputMapper.Button.wheelUp
+        for _ in 0..<clicks {
+            click(button: button.rawValue, at: point)
+        }
+    }
+
+    // MARK: 硬件直通显示（AVSampleBufferDisplayLayer）
+
+    private func applyVideoDisplayMode() {
+        imageLayer.isHidden = hardwareVideoDisplay
+        let showVideo = hardwareVideoDisplay && hasVideo
+        videoLayer.isHidden = !showVideo
+        placeholderLayer.isHidden = showVideo || framebufferImage != nil
+    }
+
+    /// 在连接的解码队列上调用：编码帧直接交给显示层（零拷贝、主线程不参与）。
+    /// 首帧到来后主线程切到直通显示并隐藏 CGImage 层。
+    func enqueueEncodedVideo(_ annexB: Data, isKeyframe: Bool, codec: UInt16) {
+        guard hardwareVideoDisplay else { return }
+        videoLayer.enqueue(annexB: annexB, isKeyframe: isKeyframe, codec: codec)
+        videoStateLock.lock()
+        let first = !_hasVideo
+        videoStateLock.unlock()
+        guard first else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.videoStateLock.lock()
+            let already = self._hasVideo
+            self._hasVideo = true
+            self.videoStateLock.unlock()
+            if !already {
+                self.applyVideoDisplayMode()
+                self.updateImageRect()
+            }
+        }
+    }
+
+    /// 断开/重连时清掉直通显示状态，回到占位画面。
+    func resetVideoLayer() {
+        videoStateLock.lock()
+        _hasVideo = false
+        videoStateLock.unlock()
+        videoLayer.reset()
+        applyVideoDisplayMode()
+        updateImageRect()
+    }
+
+    // MARK: 隐藏输入框里的硬件按键直通
+
+    /// 这些按键不走文本输入通道（否则方向键会被 UITextField 吞掉），直接按 keysym 发。
+    func shouldForwardHardwareKey(_ key: UIKey) -> Bool {
+        guard InputMapper.keysym(for: key,
+                                 characters: key.characters,
+                                 charactersIgnoringModifiers: key.charactersIgnoringModifiers) != nil else {
+            return false
+        }
+        if key.characters.isEmpty { return true }
+        for scalar in key.characters.unicodeScalars {
+            if scalar.value >= 0xF700 && scalar.value <= 0xF8FF { return true }
+            if scalar.value < 0x20 || scalar.value == 0x7F { return true }
+        }
+        return false
+    }
+
+    func forwardHardwarePresses(_ presses: Set<UIPress>, began: Bool) {
+        for press in presses {
+            guard let key = press.key else { continue }
+            guard let keysym = InputMapper.keysym(
+                for: key,
+                characters: key.characters,
+                charactersIgnoringModifiers: key.charactersIgnoringModifiers) else {
+                continue
+            }
+            let modifiers = InputMapper.modifierKeysyms(for: key.modifierFlags)
+            if began {
+                for modifier in modifiers { onKey?(modifier, true) }
+                onKey?(keysym, true)
+            } else {
+                onKey?(keysym, false)
+                for modifier in modifiers.reversed() { onKey?(modifier, false) }
+            }
+        }
+    }
+
     /// True while the system keyboard is up.
     var isSoftwareKeyboardVisible: Bool { return keyboardProxy.isFirstResponder }
+
+    /// 切换输入焦点（键盘按钮 / 菜单里的键盘按钮都走这里）：
+    /// 没弹出就聚焦隐藏输入框（软键盘 + 外接键盘都会开始转发按键），
+    /// 已弹出就收起。返回切换后是否处于「已聚焦」状态。
+    @discardableResult
+    func toggleSoftwareKeyboard() -> Bool {
+        if keyboardProxy.isFirstResponder {
+            keyboardProxy.resignFirstResponder()
+            return false
+        }
+        guard window != nil else { return false }
+        if focusKeyboardProxy() { return true }
+        // 刚收起弹层/切页时窗口可能尚未就绪，稍后再试一次。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self = self, self.window != nil, !self.keyboardProxy.isFirstResponder else { return }
+            _ = self.focusKeyboardProxy()
+        }
+        return false
+    }
+
+    @discardableResult
+    private func focusKeyboardProxy() -> Bool {
+        guard window != nil else { return false }
+        keyboardProxy.text = nil
+        let ok = keyboardProxy.becomeFirstResponder()
+        if ok { onKeyboardVisibilityChanged?(true) }
+        return ok
+    }
 
     /// Show or hide the software keyboard. Idempotent on purpose: the SwiftUI
     /// wrapper calls it on body passes, and a toggle there would flip twice.
     func setSoftwareKeyboardVisible(_ visible: Bool) {
         guard isSoftwareKeyboardVisible != visible else { return }
         if visible {
-            keyboardProxy.text = nil
-            keyboardProxy.becomeFirstResponder()
+            _ = focusKeyboardProxy()
         } else {
             keyboardProxy.resignFirstResponder()
         }
@@ -1519,9 +1777,49 @@ final class KeyRelayTextField: UITextField {
 
     /// Fired once per delete-key press.
     var onDeleteBackward: (() -> Void)?
+    /// 宿主视图：方向键/功能键/修饰键在这里被截下来直接按 keysym 发给远端，
+    /// 可打印字符仍走文本输入（输入法、外接键盘字符都走 delegate）。
+    weak var host: FramebufferView?
 
     override func deleteBackward() {
         onDeleteBackward?()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        routePresses(presses, began: true, event: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        routePresses(presses, began: false, event: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        routePresses(presses, began: false, event: event)
+    }
+
+    private func routePresses(_ presses: Set<UIPress>, began: Bool, event: UIPressesEvent?) {
+        guard let host = host else {
+            if began { super.pressesBegan(presses, with: event) } else { super.pressesEnded(presses, with: event) }
+            return
+        }
+        var forwarded = Set<UIPress>()
+        for press in presses {
+            guard let key = press.key, host.shouldForwardHardwareKey(key) else { continue }
+            forwarded.insert(press)
+        }
+        guard !forwarded.isEmpty else {
+            if began { super.pressesBegan(presses, with: event) } else { super.pressesEnded(presses, with: event) }
+            return
+        }
+        if began {
+            host.forwardHardwarePresses(forwarded, began: true)
+        } else {
+            host.forwardHardwarePresses(forwarded, began: false)
+        }
+        let rest = presses.subtracting(forwarded)
+        if !rest.isEmpty {
+            if began { super.pressesBegan(rest, with: event) } else { super.pressesEnded(rest, with: event) }
+        }
     }
 }
 
@@ -1707,5 +2005,22 @@ final class MouseButtonPad: UIView, FloatingControlView {
             dragging = false
             onDragEnded?(self)
         }
+    }
+}
+
+// MARK: - Hardware pointer interaction
+
+extension FramebufferView: UIPointerInteractionDelegate {
+
+    func pointerInteraction(_ interaction: UIPointerInteraction,
+                            regionFor request: UIPointerRegionRequest,
+                            defaultRegion: UIPointerRegion) -> UIPointerRegion? {
+        return UIPointerRegion(rect: bounds, identifier: nil)
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction,
+                            styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        // 隐藏系统指针：画面里的光标由我们自己绘制（或无光标同步时的被控端合入）。
+        return UIPointerStyle.hidden()
     }
 }

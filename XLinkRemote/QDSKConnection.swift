@@ -190,6 +190,9 @@ final class QDSKConnection: QDSKChannel {
     /// object reached from two queues for no benefit — creation is cheap and
     /// the decode path already has to handle `nil`.
     private var decoder: QDSKVideoDecoder?
+    /// Separate decoder for `onPreviewFrame`; untouched by the display path.
+    private var previewDecoder: QDSKVideoDecoder?
+    private var lastPreviewAt = Date.distantPast
     private var streamWidth = 0
     private var streamHeight = 0
     /// Video codec announced by the last FT_HELLO (0 = H.264, 1 = HEVC). The
@@ -200,7 +203,7 @@ final class QDSKConnection: QDSKChannel {
     /// Video frames are handed to the decoder here rather than on the main
     /// queue; only the finished `CGImage` crosses over.
     private let decodeQueue = DispatchQueue(label: "com.example.xlinkremote.qdsk.decode",
-                                            qos: .userInitiated)
+                                            qos: .userInteractive)
 
     /// Owns AAC decode + playback. Internally serialised on its own queue, so it
     /// is safe to call from the receive path and from `stateQueue` alike; the
@@ -250,6 +253,17 @@ final class QDSKConnection: QDSKChannel {
     var onStateChange: ((QDSKConnectionState) -> Void)?
     /// Delivered on the main queue.
     var onFrame: ((CGImage) -> Void)?
+    /// Encoded access units (Annex-B H.264/HEVC) delivered on `decodeQueue`
+    /// for the hardware display layer. When `useEncodedVideo` is true and this
+    /// is set, `handleVideo` skips the CGImage decode path entirely.
+    var onEncodedVideo: ((Data, Bool, UInt16) -> Void)?
+    /// Low-rate preview bitmap (≈2 fps) decoded on `decodeQueue` for the
+    /// virtual-button layout editor when the encoded path owns the picture.
+    /// Delivered on the main queue.
+    var onPreviewFrame: ((CGImage) -> Void)?
+    /// Whether the caller consumes `onEncodedVideo` instead of `onFrame`.
+    /// Written on the main queue before connecting; read on `decodeQueue`.
+    var useEncodedVideo = false
     /// Delivered on the main queue.
     var onStats: ((QDSKStats) -> Void)?
     /// Delivered on the main queue.
@@ -691,6 +705,7 @@ final class QDSKConnection: QDSKChannel {
                 // that is still in flight for the previous geometry.
                 decodeQueue.async { [weak self] in
                     self?.decoder = nil
+                    self?.previewDecoder = nil
                 }
             }
             sawHello = true
@@ -836,6 +851,15 @@ final class QDSKConnection: QDSKChannel {
         decodeQueue.async { [weak self] in
             guard let self = self else { return }
             let codec = self.streamCodec
+            if self.useEncodedVideo, let onEncodedVideo = self.onEncodedVideo {
+                // Hardware display path: hand the Annex-B access unit straight
+                // to AVSampleBufferDisplayLayer (it decodes and composites on
+                // its own queues). Only a throttled thumbnail is still decoded
+                // here, for the layout editor's live preview.
+                onEncodedVideo(body, isKeyframe, codec)
+                self.maybeDecodePreview(body: body, isKeyframe: isKeyframe, codec: codec)
+                return
+            }
             // Created on demand rather than only in `connect`: a viewport change
             // drops the decoder (its format description no longer matches), and
             // without this the next frame would find `nil` and return, leaving the
@@ -857,6 +881,24 @@ final class QDSKConnection: QDSKChannel {
                     self?.onFrame?(image)
                 }
             }
+        }
+    }
+
+    /// Decode a low-rate thumbnail (≈2 fps) while the hardware layer owns the
+    /// picture. Keyframe-gated like the main decoder; a failure just recreates
+    /// the decoder from the next keyframe.
+    private func maybeDecodePreview(body: Data, isKeyframe: Bool, codec: UInt16) {
+        let now = Date()
+        guard now.timeIntervalSince(lastPreviewAt) >= 0.5 else { return }
+        lastPreviewAt = now
+        if previewDecoder == nil {
+            let decoder = QDSKVideoDecoder()
+            decoder.onGiveUp = { [weak self] in self?.previewDecoder = nil }
+            previewDecoder = decoder
+        }
+        guard let image = previewDecoder?.decode(body, isKeyframe: isKeyframe, codec: codec) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.onPreviewFrame?(image)
         }
     }
 
@@ -1676,14 +1718,30 @@ final class QDSKVideoDecoder {
                 Int(kCVPixelFormatType_32BGRA),
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]
         ]
+        // Require the hardware decoder on real devices (lower latency, no CPU
+        // decode); fall back to the default decoder where that is unavailable
+        // (simulator).
+        let hardwareSpec: [CFString: Any] = [
+            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: true,
+        ]
         var created: VTDecompressionSession?
-        let status = VTDecompressionSessionCreate(
+        var status = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: description,
-            decoderSpecification: nil,
+            decoderSpecification: hardwareSpec as CFDictionary,
             imageBufferAttributes: attributes as CFDictionary,
             outputCallback: nil,
             decompressionSessionOut: &created)
+        if status != noErr || created == nil {
+            created = nil
+            status = VTDecompressionSessionCreate(
+                allocator: kCFAllocatorDefault,
+                formatDescription: description,
+                decoderSpecification: nil,
+                imageBufferAttributes: attributes as CFDictionary,
+                outputCallback: nil,
+                decompressionSessionOut: &created)
+        }
         guard status == noErr, let created = created else { return false }
         session = created
         return true

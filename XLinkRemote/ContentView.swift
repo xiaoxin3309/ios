@@ -54,6 +54,11 @@ struct ContentView: View {
     /// shows it and the picture has to make room for it; the framebuffer view
     /// reports the transitions.
     @State private var isKeyboardVisible = false
+    /// 是否连接了外接键盘（GameController 检测），供菜单提示。
+    @State private var hardwareKeyboardAttached = false
+    /// 本次 QDSK 会话是否使用硬件直通显示（连接时由设置决定，会话内不切换，
+    /// 避免通道与显示层不同步）。下次连接生效。
+    @State private var sessionHardwareVideo = true
 
     /// Latest telemetry snapshot from the connection. Written only by the
     /// `onStats` callback, which `RFBConnection` always delivers on the main
@@ -221,6 +226,12 @@ struct ContentView: View {
             onSoftwareKeyboardVisibilityChanged: { visible in
                 isKeyboardVisible = visible
             },
+            hardwarePointerEnabled: settings.hardwarePointerEnabled,
+            pointerSensitivity: settings.pointerSensitivity,
+            hardwareVideoDisplay: activeProtocol == .qdsk && sessionHardwareVideo,
+            onHardwareKeyboardChanged: { attached in
+                hardwareKeyboardAttached = attached
+            },
             connection: connection,
             activeProtocol: activeProtocol,
             qdskConnection: qdskConnection,
@@ -256,7 +267,9 @@ struct ContentView: View {
                 // stack grows upward in a column.
                 RemoteMenu(destination: $destination,
                            isKeyboardVisible: $isKeyboardVisible,
-                           settings: $settings)
+                           settings: $settings,
+                           onToggleKeyboard: { _ = frameRelay.toggleSoftwareKeyboard() },
+                           hardwareKeyboardAttached: hardwareKeyboardAttached)
             }
             .overlay(alignment: .bottom) {
                 if let message = clipboardMessage {
@@ -624,6 +637,8 @@ struct ContentView: View {
         qdskState = .connecting
         qdskStats = QDSKStats()
 
+        channel.useEncodedVideo = settings.hardwareVideoDisplay
+        sessionHardwareVideo = settings.hardwareVideoDisplay
         channel.connect(QDSKConfiguration(host: host,
                                           port: settings.port,
                                           code: code,
@@ -676,6 +691,14 @@ struct ContentView: View {
 
         channel.onFrame = { [self] image in
             self.frameRelay.update(image)
+        }
+
+        channel.onEncodedVideo = { [self] annexB, isKeyframe, codec in
+            self.frameRelay.updateEncoded(annexB, isKeyframe: isKeyframe, codec: codec)
+        }
+
+        channel.onPreviewFrame = { [self] image in
+            self.frameRelay.updatePreview(image)
         }
 
         channel.onDesktopSize = { [self] width, height in
@@ -850,11 +873,23 @@ private struct FramebufferRepresentable: UIViewRepresentable {
     var showLookFloatButton: Bool = false
     /// 轻点小按钮 → 翻转 lookOnDrag（由 ContentView 的 settings 承接落盘）。
     var onLookButtonToggle: (() -> Void)? = nil
+    /// 外接鼠标/触控板直通（硬件键鼠体验）。
+    var hardwarePointerEnabled: Bool = true
+    /// 外接鼠标移动速度倍率。
+    var pointerSensitivity: Double = 1.0
+    /// 硬件直通显示（AVSampleBufferDisplayLayer）；仅本次 QDSK 会话生效。
+    var hardwareVideoDisplay: Bool = true
+    /// 外接键盘连接状态回调。
+    var onHardwareKeyboardChanged: ((Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> FramebufferView {
         let view = FramebufferView(frame: .zero)
         view.placeholderText = "等待第一帧…"
         installInputClosures(on: view)
+        view.hardwarePointerEnabled = hardwarePointerEnabled
+        view.pointerSensitivity = pointerSensitivity
+        view.hardwareVideoDisplay = hardwareVideoDisplay
+        view.onHardwareKeyboardChanged = onHardwareKeyboardChanged
         // Not installed in `installInputClosures`: that runs on every body pass,
         // and this closure has no connection to re-point at.
         view.onKeyboardVisibilityChanged = { [self] visible in
@@ -940,6 +975,10 @@ private struct FramebufferRepresentable: UIViewRepresentable {
         uiView.showKeyboardFloatButton = showKeyboardFloatButton
         uiView.showLookFloatButton = showLookFloatButton
         uiView.onLookButtonToggle = onLookButtonToggle
+        uiView.hardwarePointerEnabled = hardwarePointerEnabled
+        uiView.pointerSensitivity = pointerSensitivity
+        uiView.hardwareVideoDisplay = hardwareVideoDisplay
+        uiView.onHardwareKeyboardChanged = onHardwareKeyboardChanged
         uiView.virtualProfile = virtualProfile
         uiView.lookOnDrag = lookOnDrag
         uiView.lookSensitivity = lookSensitivity

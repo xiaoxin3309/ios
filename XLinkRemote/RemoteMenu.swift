@@ -93,6 +93,11 @@ struct RemoteMenu: View {
 
     /// 虚拟按键方案的读写入口：菜单里的「虚拟按键」行直接切换激活方案。
     @Binding var settings: AppSettings
+    /// 键盘行的动作：由宿主直接切换隐藏输入框的焦点（不经过 SwiftUI 状态往返，
+    /// 避免菜单收起/弹层动画期间按键失灵）。
+    var onToggleKeyboard: () -> Void = {}
+    /// 是否连接了外接键盘（GameController 检测），用于键盘行的提示文案。
+    var hardwareKeyboardAttached: Bool = false
 
     /// Whether the stack is showing.
     @State private var isExpanded = false
@@ -366,14 +371,16 @@ struct RemoteMenu: View {
     private var keyboardRow: some View {
         Button {
             collapse()
-            isKeyboardVisible.toggle()
+            onToggleKeyboard()
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(isKeyboardVisible ? "收起键盘" : "键盘")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
-                    Text("本机打字，按键逐个发给远端")
+                    Text(!isKeyboardVisible && hardwareKeyboardAttached
+                         ? "外接键盘已连接 · 点按转发按键"
+                         : "本机打字，按键逐个发给远端")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.65))
                 }

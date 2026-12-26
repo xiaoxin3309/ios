@@ -30,12 +30,33 @@ final class FrameRelay: ObservableObject {
         RemoteFrameHub.shared.update(image: image)
     }
 
+    /// Encoded access unit on the hardware display path (called on the
+    /// connection's decode queue, not the main thread). Goes straight into the
+    /// view's `AVSampleBufferDisplayLayer`; no SwiftUI state, no main queue.
+    func updateEncoded(_ annexB: Data, isKeyframe: Bool, codec: UInt16) {
+        view?.enqueueEncodedVideo(annexB, isKeyframe: isKeyframe, codec: codec)
+    }
+
+    /// Throttled thumbnail from the preview decoder (main thread) for the
+    /// layout editor. Does not touch the framebuffer view.
+    func updatePreview(_ image: CGImage) {
+        RemoteFrameHub.shared.update(image: image)
+    }
+
     /// Drop the picture when a session ends, so the next connect screen never
     /// shows a stale desktop.
     func clear() {
         image = nil
         view?.framebufferImage = nil
+        view?.resetVideoLayer()
         RemoteFrameHub.shared.clear()
+    }
+
+    /// Toggle the iOS software keyboard through the hidden key-relay field.
+    /// Returns false when there is no live view (not connected yet).
+    @discardableResult
+    func toggleSoftwareKeyboard() -> Bool {
+        return view?.toggleSoftwareKeyboard() ?? false
     }
 
     /// Point the relay at the live view. Called from `makeUIView` (first

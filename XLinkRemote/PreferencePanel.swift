@@ -117,12 +117,6 @@ struct PreferencePanel: View {
     @State private var confirmDisconnect = false
     /// 正在布局编辑的方案 id（全屏编辑器以 cover 呈现，覆盖住当前设置面板）。
     @State private var editingProfileID: UUID?
-    /// 重命名弹窗的状态。
-    @State private var renamingProfile = false
-    @State private var renameTargetID: UUID?
-    @State private var renameDraft = ""
-    /// 自绘重命名弹窗的输入框焦点（系统 alert 里的 TextField 在 iPad 上不弹键盘）。
-    @FocusState private var renameFieldFocused: Bool
 
     /// 尺寸口径与安卓一致（dp 在 iOS 上按 pt 用）：面板最大 520、四边留 12；
     /// 可用宽 < 400 时顶部横条，否则左栏。
@@ -161,11 +155,6 @@ struct PreferencePanel: View {
                     .padding(.bottom, Metrics.margin + safeInsets.bottom)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
 
-                if renamingProfile {
-                    renameDialog
-                        .transition(.opacity)
-                        .zIndex(10)
-                }
             }
         }
         .onAppear { page = .controls }
@@ -188,59 +177,6 @@ struct PreferencePanel: View {
 
     private struct EditingTarget: Identifiable {
         let id: UUID
-    }
-
-    /// 重命名弹窗。系统 `.alert` 里的 TextField 在 iPad 上经常不调出键盘
-    /// （用户反馈 1），这里改成自绘模态卡片 + `@FocusState` 显式聚焦。
-    private var renameDialog: some View {
-        ZStack {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { cancelRename() }
-
-            VStack(alignment: .leading, spacing: 14) {
-                Text("重命名方案")
-                    .font(.headline)
-                Text("给这套虚拟按键方案起个名字")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                TextField("方案名称", text: $renameDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($renameFieldFocused)
-                    .submitLabel(.done)
-                    .onSubmit { applyRename() }
-                    .onAppear {
-                        // 等一帧再聚焦：弹窗还在插入动画时键盘请求会被丢掉。
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            renameFieldFocused = true
-                        }
-                    }
-
-                HStack(spacing: 10) {
-                    Spacer()
-                    Button("取消") { cancelRename() }
-                        .buttonStyle(.bordered)
-                    Button("确定") { applyRename() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: 320)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemBackground))
-            )
-            .padding(24)
-        }
-    }
-
-    private func cancelRename() {
-        renameFieldFocused = false
-        renamingProfile = false
-        renameTargetID = nil
-        renameDraft = ""
     }
 
     // MARK: - Chrome
@@ -491,6 +427,24 @@ struct PreferencePanel: View {
                 rowDivider
                 noteRow("虚拟摇杆与虚拟按键在「虚拟按键」页按方案管理（位置、大小、映射键都可编辑）。")
             }
+
+            card {
+                toggleRow("外接鼠标 / 触控板",
+                          subtitle: "用 iPad 配对的鼠标、触控板直接控制远端：移动、左/右/中键、滚轮直通，画面只显示被控端光标",
+                          isOn: $settings.hardwarePointerEnabled)
+                rowDivider
+                sliderRow("鼠标速度",
+                          value: valueText(settings.pointerSensitivity, format: "%.1f×"),
+                          binding: $settings.pointerSensitivity,
+                          range: 0.3...3.0,
+                          step: 0.1)
+                rowDivider
+                toggleRow("硬件直通显示",
+                          subtitle: "编码帧直接交给显示层解码（零拷贝、主线程不做解码），降低解码延迟；切换后下次连接生效",
+                          isOn: $settings.hardwareVideoDisplay)
+                rowDivider
+                noteRow("外接键盘/鼠标由 iPadOS 系统设置或直接插入配对（蓝牙、USB、妙控键盘/触控板），本 App 无需额外连接步骤。外接键盘连接后，用画面上的键盘按钮或菜单里的「键盘」聚焦隐藏输入框即可转发全部按键与输入法文本；未聚焦时物理按键直接按 Ctrl/Alt/方向键等映射发送。")
+            }
         }
     }
 
@@ -621,9 +575,14 @@ struct PreferencePanel: View {
             }
             HStack(spacing: 10) {
                 Button {
-                    renameTargetID = profile.id
-                    renameDraft = profile.name
-                    renamingProfile = true
+                    RenamePrompt.present(title: "重命名方案",
+                                         message: "给这套虚拟按键方案起个名字",
+                                         current: profile.name,
+                                         placeholder: "方案名称") { name in
+                        if let index = settings.virtualProfiles.firstIndex(where: { $0.id == profile.id }) {
+                            settings.virtualProfiles[index].name = String(name.prefix(24))
+                        }
+                    }
                 } label: {
                     Label("重命名", systemImage: "pencil")
                         .font(.system(size: 12))
@@ -661,18 +620,6 @@ struct PreferencePanel: View {
            let first = settings.virtualProfiles.first {
             settings.activeVirtualProfileID = first.id.uuidString
         }
-    }
-
-    private func applyRename() {
-        let name = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let id = renameTargetID, !name.isEmpty,
-           let index = settings.virtualProfiles.firstIndex(where: { $0.id == id }) {
-            settings.virtualProfiles[index].name = String(name.prefix(24))
-        }
-        renameFieldFocused = false
-        renamingProfile = false
-        renameTargetID = nil
-        renameDraft = ""
     }
 
     // MARK: 显示

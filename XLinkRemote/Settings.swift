@@ -246,6 +246,14 @@ struct AppSettings: Equatable {
     var virtualProfiles: [VirtualControlProfile]
     /// 当前启用的方案 id（`UUID.uuidString` 形式，方便持久化）。
     var activeVirtualProfileID: String
+    /// 外接鼠标/触控板直通：用 GameController 读取鼠标移动、左右中键、滚轮，
+    /// 隐藏系统指针并把事件直接发给远端（iPad 配对键鼠后的「电脑式」体验）。
+    var hardwarePointerEnabled: Bool = true
+    /// 外接鼠标移动速度倍率（0.3–3.0）。
+    var pointerSensitivity: Double = 1.0
+    /// 硬件直通显示：编码帧交给 AVSampleBufferDisplayLayer 直接解码显示
+    /// （零拷贝、主线程不做解码）。关闭后回到原来的 CGImage 路径。
+    var hardwareVideoDisplay: Bool = true
 
     /// 当前启用的方案；找不到时回退到第一套（理论上不会发生，防御损坏数据）。
     var activeVirtualProfile: VirtualControlProfile {
@@ -318,6 +326,9 @@ enum SettingsStore {
     private static let legacyTouchpadKey = "hud_touchpad"
     private static let lookOnDragKey = "xlink.lookOnDrag"
     private static let lookOnDragButtonKey = "xlink.lookOnDragButton"
+    private static let hardwarePointerEnabledKey = "xlink.hardwarePointerEnabled"
+    private static let pointerSensitivityKey = "xlink.pointerSensitivity"
+    private static let hardwareVideoDisplayKey = "xlink.hardwareVideoDisplay"
     private static let lookSensitivityKey = "xlink.lookSensitivity"
     private static let trackpadSensitivityKey = "xlink.trackpadSensitivity"
     private static let pointerScaleKey = "xlink.pointerScale"
@@ -435,6 +446,15 @@ enum SettingsStore {
         if defaults.object(forKey: lookOnDragButtonKey) != nil {
             settings.lookOnDragButton = defaults.bool(forKey: lookOnDragButtonKey)
         }
+        if defaults.object(forKey: hardwarePointerEnabledKey) != nil {
+            settings.hardwarePointerEnabled = defaults.bool(forKey: hardwarePointerEnabledKey)
+        }
+        if defaults.object(forKey: pointerSensitivityKey) != nil {
+            settings.pointerSensitivity = defaults.double(forKey: pointerSensitivityKey)
+        }
+        if defaults.object(forKey: hardwareVideoDisplayKey) != nil {
+            settings.hardwareVideoDisplay = defaults.bool(forKey: hardwareVideoDisplayKey)
+        }
         // 一次性迁移（c43097e 及更早保存的方案没有鼠标左右键）：首次加载时给所有
         // 方案（即使被改过名）补上左/右键按钮；之后不再自动补，用户在编辑器里
         // 删掉鼠标按钮就保持删掉。用独立标记而不是靠方案名判断——旧做法每轮启动
@@ -493,6 +513,9 @@ enum SettingsStore {
         defaults.set(settings.mouseMode == .trackpad, forKey: legacyTouchpadKey)
         defaults.set(settings.lookOnDrag, forKey: lookOnDragKey)
         defaults.set(settings.lookOnDragButton, forKey: lookOnDragButtonKey)
+        defaults.set(settings.hardwarePointerEnabled, forKey: hardwarePointerEnabledKey)
+        defaults.set(settings.pointerSensitivity, forKey: pointerSensitivityKey)
+        defaults.set(settings.hardwareVideoDisplay, forKey: hardwareVideoDisplayKey)
         defaults.set(settings.lookSensitivity, forKey: lookSensitivityKey)
         defaults.set(settings.trackpadSensitivity, forKey: trackpadSensitivityKey)
         defaults.set(settings.pointerScale, forKey: pointerScaleKey)
