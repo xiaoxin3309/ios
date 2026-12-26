@@ -226,12 +226,6 @@ struct ContentView: View {
             onSoftwareKeyboardVisibilityChanged: { visible in
                 isKeyboardVisible = visible
             },
-            hardwarePointerEnabled: settings.hardwarePointerEnabled,
-            pointerSensitivity: settings.pointerSensitivity,
-            hardwareVideoDisplay: activeProtocol == .qdsk && sessionHardwareVideo,
-            onHardwareKeyboardChanged: { attached in
-                hardwareKeyboardAttached = attached
-            },
             connection: connection,
             activeProtocol: activeProtocol,
             qdskConnection: qdskConnection,
@@ -242,7 +236,13 @@ struct ContentView: View {
             showKeyboardFloatButton: settings.showKeyboardFloatButton,
             virtualProfile: settings.activeVirtualProfile,
             showLookFloatButton: settings.lookOnDragButton,
-            onLookButtonToggle: { settings.lookOnDrag.toggle() })
+            onLookButtonToggle: { settings.lookOnDrag.toggle() },
+            hardwarePointerEnabled: settings.hardwarePointerEnabled,
+            pointerSensitivity: settings.pointerSensitivity,
+            hardwareVideoDisplay: activeProtocol == .qdsk && sessionHardwareVideo,
+            onHardwareKeyboardChanged: { attached in
+                hardwareKeyboardAttached = attached
+            })
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
                 // Deliberately stateless-looking: a small dot, no text, no hit

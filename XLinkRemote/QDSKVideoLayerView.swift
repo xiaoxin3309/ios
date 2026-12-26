@@ -89,7 +89,7 @@ final class QDSKVideoLayerView: UIView {
 
         // Show the frame as soon as it is decoded instead of chasing a wall
         // clock: the stream's timestamps are not presentation times we control.
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNeeded: true) {
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) {
             let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
             CFDictionarySetValue(dict,
                                  Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
