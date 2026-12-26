@@ -809,7 +809,18 @@ final class FramebufferView: UIView {
         longPress.isEnabled = touchpadMode
         longPress.delegate = self
         addGestureRecognizer(longPress)
-        pan.delegate = self
+
+        // Every recogniser on this view has to vet its touches through
+        // `gestureRecognizer(_:shouldReceive:)`. Leaving the taps' delegate nil
+        // meant a tap on a floating control (keyboard / look toggle button) was
+        // also recognised here: `handleTap` fired a left click at the button's
+        // point, and because `cancelsTouchesInView` defaults to true the
+        // button's own touch sequence was cancelled before `touchesEnded`, so
+        // its action never ran. The SwiftUI menu is outside this view and was
+        // unaffected, which is why it alone behaved.
+        for recognizer in [pan, tap, twoFingerTap, twoFingerPan, threeFingerTap] {
+            recognizer.delegate = self
+        }
 
         // Pan must win over tap once the finger travels; tap only fires when it
         // does not. UIKit resolves this itself, but making the dependency
@@ -1831,8 +1842,14 @@ extension FramebufferView: UIGestureRecognizerDelegate {
     /// 它们上的触摸不能再变成光标拖动或点击画面。
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldReceive touch: UITouch) -> Bool {
-        guard let touched = touch.view else { return true }
-        return !(touched is FloatingControlView)
+        // Walk up from the hit-tested view: a touch landing on a subview of a
+        // floating control (icon, label, joystick knob…) must be rejected too.
+        var candidate = touch.view
+        while let view = candidate {
+            if view is FloatingControlView { return false }
+            candidate = view.superview
+        }
+        return true
     }
 
     /// In trackpad mode the press-and-drag and the swipe have to compose: one
