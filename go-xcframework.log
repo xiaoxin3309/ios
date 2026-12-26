@@ -1,0 +1,162 @@
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/src-arm64/go.mod
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/src-amd64/go.mod
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/src-arm64/go.mod
+go: found qtun/mobile/xtundirect in qtun v0.0.0-00010101000000-000000000000
+unused github.com/dustin/go-humanize
+unused github.com/google/go-cmp
+unused github.com/google/pprof
+unused github.com/google/uuid
+unused github.com/hashicorp/golang-lru/v2
+unused github.com/jordanlewis/gcassert
+unused github.com/lxn/walk
+unused github.com/lxn/win
+unused github.com/mattn/go-isatty
+unused github.com/ncruces/go-strftime
+unused github.com/quic-go/go-ossfuzz-seeds
+unused github.com/quic-go/qpack
+unused github.com/remyoudompheng/bigfft
+unused github.com/stretchr/testify
+unused github.com/yuin/goldmark
+unused go.uber.org/mock
+unused go.yaml.in/yaml/v3
+unused golang.org/x/exp/shiny
+unused golang.org/x/image
+unused golang.org/x/mod
+unused golang.org/x/sync
+unused golang.org/x/telemetry
+unused golang.org/x/term
+unused golang.org/x/text
+unused golang.org/x/tools
+unused golang.org/x/tools/go/expect
+unused golang.org/x/tools/go/packages/packagestest
+unused gopkg.in/Knetic/govaluate.v3
+unused modernc.org/cc/v4
+unused modernc.org/ccgo/v4
+unused modernc.org/fileutil
+unused modernc.org/gc/v2
+unused modernc.org/gc/v3
+unused modernc.org/goabi0
+unused modernc.org/libc
+unused modernc.org/mathutil
+unused modernc.org/memory
+unused modernc.org/opt
+unused modernc.org/sortutil
+unused modernc.org/sqlite
+unused modernc.org/strutil
+unused modernc.org/token
+go: found qtun/mobile/xtundirect in qtun v0.0.0-00010101000000-000000000000
+go: found qtun/mobile/xtundirect in qtun v0.0.0-00010101000000-000000000000
+unused github.com/dustin/go-humanize
+unused github.com/google/go-cmp
+unused github.com/google/pprof
+unused github.com/google/uuid
+unused github.com/hashicorp/golang-lru/v2
+unused github.com/jordanlewis/gcassert
+unused github.com/lxn/walk
+unused github.com/lxn/win
+unused github.com/mattn/go-isatty
+unused github.com/ncruces/go-strftime
+unused github.com/quic-go/go-ossfuzz-seeds
+unused github.com/quic-go/qpack
+unused github.com/remyoudompheng/bigfft
+unused github.com/stretchr/testify
+unused github.com/yuin/goldmark
+unused go.uber.org/mock
+unused go.yaml.in/yaml/v3
+unused golang.org/x/exp/shiny
+unused golang.org/x/image
+unused golang.org/x/mod
+unused golang.org/x/sync
+unused golang.org/x/telemetry
+unused golang.org/x/term
+unused golang.org/x/text
+unused golang.org/x/tools
+unused golang.org/x/tools/go/expect
+unused golang.org/x/tools/go/packages/packagestest
+unused gopkg.in/Knetic/govaluate.v3
+unused modernc.org/cc/v4
+unused modernc.org/ccgo/v4
+unused modernc.org/fileutil
+unused modernc.org/gc/v2
+unused modernc.org/gc/v3
+unused modernc.org/goabi0
+unused modernc.org/libc
+unused modernc.org/mathutil
+unused modernc.org/memory
+unused modernc.org/opt
+unused modernc.org/sortutil
+unused modernc.org/sqlite
+unused modernc.org/strutil
+unused modernc.org/token
+unused github.com/dustin/go-humanize
+unused github.com/google/go-cmp
+unused github.com/google/pprof
+unused github.com/google/uuid
+unused github.com/hashicorp/golang-lru/v2
+unused github.com/jordanlewis/gcassert
+unused github.com/lxn/walk
+unused github.com/lxn/win
+unused github.com/mattn/go-isatty
+unused github.com/ncruces/go-strftime
+unused github.com/quic-go/go-ossfuzz-seeds
+unused github.com/quic-go/qpack
+unused github.com/remyoudompheng/bigfft
+unused github.com/stretchr/testify
+unused github.com/yuin/goldmark
+unused go.uber.org/mock
+unused go.yaml.in/yaml/v3
+unused golang.org/x/exp/shiny
+unused golang.org/x/image
+unused golang.org/x/mod
+unused golang.org/x/sync
+unused golang.org/x/telemetry
+unused golang.org/x/term
+unused golang.org/x/text
+unused golang.org/x/tools
+unused golang.org/x/tools/go/expect
+unused golang.org/x/tools/go/packages/packagestest
+unused gopkg.in/Knetic/govaluate.v3
+unused modernc.org/cc/v4
+unused modernc.org/ccgo/v4
+unused modernc.org/fileutil
+unused modernc.org/gc/v2
+unused modernc.org/gc/v3
+unused modernc.org/goabi0
+unused modernc.org/libc
+unused modernc.org/mathutil
+unused modernc.org/memory
+unused modernc.org/opt
+unused modernc.org/sortutil
+unused modernc.org/sqlite
+unused modernc.org/strutil
+unused modernc.org/token
+qtun/internal/proto
+qtun/internal/link
+qtun/internal/proto
+qtun/internal/p2p
+qtun/internal/link
+qtun/internal/link
+qtun/internal/directclient
+qtun/internal/p2p
+qtun/internal/p2p
+qtun/mobile/xtundirect
+qtun/internal/directclient
+qtun/internal/directclient
+qtun/mobile/xtundirect
+qtun/mobile/xtundirect
+gobind/gobind
+gobind/gobind
+gobind/gobind
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Headers/XtunDirectXtundirect.objc.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Headers/Universe.objc.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Headers/ref.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Headers/XtunDirect.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Info.plist
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/ios/iphoneos/XtunDirect.framework/Modules/module.modulemap
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Headers/XtunDirectXtundirect.objc.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Headers/Universe.objc.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Headers/ref.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Headers/XtunDirect.h
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Info.plist
+write /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/gomobile-work-2683770225/iossimulator/iphonesimulator/XtunDirect.framework/Modules/module.modulemap
+xcframework successfully written out to: /Users/runner/work/ios/ios/build-xcframework/XtunDirect.xcframework
